@@ -12,9 +12,10 @@ import {
   recentMessages,
   saveMessage,
   searchMessages,
+  seenGroups,
   type StoredMessage,
 } from './db.js';
-import { fetchGroups, fetchMedia, sendReaction, sendText, type MessageKey } from './evolution.js';
+import { fetchMedia, sendReaction, sendText, type MessageKey } from './evolution.js';
 import { allowedGroups, chatName, fold, isAllowedGroup, isIgnored, resolveChat, userPart, type ResolvedChat } from './identity.js';
 
 const INSTRUCTIONS = `Este servidor é o WhatsApp do usuário (o número dele, conversas privadas e os grupos que ele liberou).
@@ -165,7 +166,8 @@ export function buildMcpServer(): McpServer {
       title: 'Listar conversas',
       description:
         'Conversas com movimento recente (privadas e grupos liberados), com quantidade de mensagens. ' +
-        'Com todos_grupos=true, lista todos os grupos da instância com o JID, pra descobrir o que liberar em GRUPOS.',
+        'Com todos_grupos=true, lista os grupos que já mandaram mensagem desde que o app subiu (liberados ou não), ' +
+        'com o JID, pra descobrir o que liberar em GRUPOS.',
       inputSchema: {
         horas: z.number().positive().max(24 * 30).optional().describe('Janela em horas (padrão 24)'),
         todos_grupos: z.boolean().optional().describe('Listar todos os grupos da instância'),
@@ -174,10 +176,11 @@ export function buildMcpServer(): McpServer {
     },
     async ({ horas, todos_grupos }) => {
       if (todos_grupos) {
-        const groups = await fetchGroups(true);
+        const groups = seenGroups();
         return text(
-          groups.map((group) => `${isAllowedGroup(group.jid) ? '✅' : '⬜'} ${group.name} — ${group.jid}`).join('\n') ||
-            'Nenhum grupo na instância.',
+          groups
+            .map((group) => `${isAllowedGroup(group.jid) ? '✅' : '⬜'} ${group.name ?? '(nome ainda não lido)'} — ${group.jid}`)
+            .join('\n') || 'Nenhum grupo mandou mensagem desde que o app subiu.',
         );
       }
       const since = now() - (horas ?? 24) * 3600;

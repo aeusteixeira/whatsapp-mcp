@@ -1,6 +1,6 @@
 import { config } from './config.js';
-import { getChat, privateChats } from './db.js';
-import { fetchGroups, fetchOwnerJid, type Group } from './evolution.js';
+import { getChat, privateChats, seenGroups, setChatName } from './db.js';
+import { fetchGroupName, fetchOwnerJid, type Group } from './evolution.js';
 
 /** "5511999999999:12@s.whatsapp.net" -> "5511999999999" */
 export function userPart(jid: string | null | undefined): string {
@@ -91,7 +91,50 @@ export function resolveChat(input: string): ResolvedChat | null {
   );
 }
 
-/** Recarrega os grupos liberados e o número do dono. Chamado na subida e a cada 10 minutos. */
+/**
+ * Monta a lista de grupos liberados a partir do GRUPOS: JID entra direto; nome casa com
+ * os grupos que já mandaram mensagem (o nome chega por learnGroupName).
+ */
+export function rebuildAllowedGroups(): void {
+  const groups: Group[] = seenGroups().map((chat) => ({ jid: chat.jid, name: chat.name ?? chat.jid }));
+  const next = new Map<string, string>();
+  for (const entry of config.allowedGroups) {
+    if (entry.endsWith('@g.us')) {
+      next.set(entry, groups.find((group) => group.jid === entry)?.name ?? entry);
+      continue;
+    }
+    const match = groups.find((group) => fold(group.name) === fold(entry));
+    if (match) {
+      next.set(match.jid, match.name);
+    }
+  }
+  allowed = next;
+}
+
+const learning = new Set<string>();
+
+/** Busca o nome de um grupo novo, uma vez só, e reavalia o GRUPOS. */
+export async function learnGroupName(jid: string): Promise<void> {
+  if (learning.has(jid) || getChat(jid)?.name) {
+    return;
+  }
+  learning.add(jid);
+  try {
+    const name = await fetchGroupName(jid);
+    if (name) {
+      setChatName(jid, name);
+      rebuildAllowedGroups();
+    }
+  } catch (error) {
+    console.warn(`Não consegui ler o nome do grupo ${jid}:`, (error as Error).message);
+    // Deixa tentar de novo daqui a 10 minutos, não a cada mensagem.
+    setTimeout(() => learning.delete(jid), 10 * 60_000);
+    return;
+  }
+  learning.delete(jid);
+}
+
+/** Lê o número do dono da instância. Chamado na subida e a cada hora. */
 export async function refreshIdentity(): Promise<void> {
   try {
     const owner = await fetchOwnerJid();
@@ -101,30 +144,5 @@ export async function refreshIdentity(): Promise<void> {
   } catch (error) {
     console.warn('Não consegui ler o dono da instância:', (error as Error).message);
   }
-
-  const next = new Map<string, string>();
-  let groups: Group[] = [];
-  try {
-    groups = await fetchGroups(true);
-  } catch (error) {
-    console.warn('Não consegui listar os grupos:', (error as Error).message);
-  }
-
-  for (const entry of config.allowedGroups) {
-    if (entry.endsWith('@g.us')) {
-      next.set(entry, groups.find((group) => group.jid === entry)?.name ?? entry);
-      continue;
-    }
-    const match = groups.find((group) => fold(group.name) === fold(entry));
-    if (match) {
-      next.set(match.jid, match.name);
-    } else {
-      console.warn(`Grupo "${entry}" do GRUPOS não foi encontrado na instância.`);
-    }
-  }
-
-  // Sem conseguir falar com a Evolution, mantém o que já estava liberado.
-  if (next.size || !allowed.size) {
-    allowed = next;
-  }
+  rebuildAllowedGroups();
 }

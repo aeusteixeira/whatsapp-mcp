@@ -18,21 +18,16 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
 
 const instance = () => encodeURIComponent(config.instance);
 
-let groupCache: Group[] = [];
-let groupCacheAt = 0;
-
-/** Todos os grupos da instância, com cache de 10 minutos. */
-export async function fetchGroups(force = false): Promise<Group[]> {
-  if (!force && groupCache.length && Date.now() - groupCacheAt < 10 * 60_000) {
-    return groupCache;
-  }
-  const rows = await call<Array<{ id: string; subject?: string }>>(
+/**
+ * Nome de um grupo. Uma chamada por grupo: o fetchAllGroups da Evolution é pesado
+ * demais em número com muitos grupos e chegou a derrubar a instância.
+ */
+export async function fetchGroupName(jid: string): Promise<string | null> {
+  const row = await call<{ subject?: string } | null>(
     'GET',
-    `/group/fetchAllGroups/${instance()}?getParticipants=false`,
+    `/group/findGroupInfos/${instance()}?groupJid=${encodeURIComponent(jid)}`,
   );
-  groupCache = rows.map((row) => ({ jid: row.id, name: row.subject ?? row.id }));
-  groupCacheAt = Date.now();
-  return groupCache;
+  return row?.subject ?? null;
 }
 
 /** Número do dono da instância (ex.: 5511999999999@s.whatsapp.net). */

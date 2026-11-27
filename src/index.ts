@@ -27,9 +27,9 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, grupos: allowedGroups().length });
 });
 
-app.post('/webhook/:token', checkToken, (req, res) => {
+app.post('/webhook/:token', checkToken, async (req, res) => {
   try {
-    handleWebhook(req.body ?? {});
+    await handleWebhook(req.body ?? {});
   } catch (error) {
     console.error('Erro no webhook:', error);
   }
@@ -60,7 +60,7 @@ app.all('/mcp/:token', checkToken, (_req, res) => {
 });
 
 await refreshIdentity();
-setInterval(() => void refreshIdentity(), 10 * 60_000);
+setInterval(() => void refreshIdentity(), 60 * 60_000);
 
 pruneOldMessages();
 setInterval(pruneOldMessages, 6 * 3600_000);

@@ -87,6 +87,15 @@ export function privateChats(): Chat[] {
   return db.prepare('SELECT * FROM chats WHERE is_group = 0').all() as Chat[];
 }
 
+/** Grupos que já mandaram mensagem (liberados ou não; dos não liberados só fica o JID e o nome). */
+export function seenGroups(): Chat[] {
+  return db.prepare('SELECT * FROM chats WHERE is_group = 1 ORDER BY name').all() as Chat[];
+}
+
+export function setChatName(jid: string, name: string): void {
+  db.prepare('UPDATE chats SET name = ? WHERE jid = ?').run(name, jid);
+}
+
 export function markResolved(jid: string, ts: number): void {
   db.prepare('UPDATE chats SET resolved_until = ? WHERE jid = ?').run(ts, jid);
 }

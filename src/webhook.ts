@@ -1,5 +1,5 @@
 import { isMyMessage, saveMessage, upsertChat } from './db.js';
-import { isAllowedGroup, isIgnored, isMe, isPrivateJid, userPart } from './identity.js';
+import { isAllowedGroup, isIgnored, isMe, isPrivateJid, learnGroupName, userPart } from './identity.js';
 
 type Parsed = { text: string; type: string; context: Record<string, any> | null } | null;
 
@@ -52,7 +52,7 @@ function phoneOf(key: Record<string, any>): string | null {
 }
 
 /** Recebe o evento messages.upsert da Evolution e guarda grupos liberados e conversas privadas. */
-export function handleWebhook(payload: Record<string, any>): void {
+export async function handleWebhook(payload: Record<string, any>): Promise<void> {
   const event = String(payload.event ?? '').toLowerCase().replace('_', '.');
   if (event !== 'messages.upsert') {
     return;
@@ -68,7 +68,14 @@ export function handleWebhook(payload: Record<string, any>): void {
 
     const isGroup = chatJid.endsWith('@g.us');
     const fromMe = Boolean(key.fromMe);
-    if (isGroup ? !isAllowedGroup(chatJid) : !isPrivateJid(chatJid) || isMe(chatJid)) {
+    if (isGroup) {
+      // Grupo novo fica registrado (só JID e nome) pra aparecer em listar_conversas e poder ser liberado.
+      upsertChat(chatJid, true, null, null);
+      await learnGroupName(chatJid);
+      if (!isAllowedGroup(chatJid)) {
+        continue;
+      }
+    } else if (!isPrivateJid(chatJid) || isMe(chatJid)) {
       continue;
     }
 
