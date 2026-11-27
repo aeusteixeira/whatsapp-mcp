@@ -92,8 +92,8 @@ export function resolveChat(input: string): ResolvedChat | null {
 }
 
 /**
- * Monta a lista de grupos liberados a partir do GRUPOS: JID entra direto; nome casa com
- * os grupos que já mandaram mensagem (o nome chega por learnGroupName).
+ * Monta a lista de grupos liberados a partir do GRUPOS: JID entra direto; palavra libera todo grupo
+ * que já mandou mensagem e tem ela no nome ("coworka" pega "Coworka Suporte" e "Clientes Coworka").
  */
 export function rebuildAllowedGroups(): void {
   const groups: Group[] = seenGroups().map((chat) => ({ jid: chat.jid, name: chat.name ?? chat.jid }));
@@ -103,9 +103,10 @@ export function rebuildAllowedGroups(): void {
       next.set(entry, groups.find((group) => group.jid === entry)?.name ?? entry);
       continue;
     }
-    const match = groups.find((group) => fold(group.name) === fold(entry));
-    if (match) {
-      next.set(match.jid, match.name);
+    for (const group of groups) {
+      if (fold(group.name).includes(fold(entry))) {
+        next.set(group.jid, group.name);
+      }
     }
   }
   allowed = next;

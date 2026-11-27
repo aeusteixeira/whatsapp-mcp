@@ -9,7 +9,7 @@ Claude (conector personalizado)                → /mcp/<TOKEN>     → ferramen
 ```
 
 - Conversas **privadas**: todas, menos as do `IGNORAR`.
-- **Grupos**: só os do `GRUPOS`. O resto é descartado na chegada.
+- **Grupos**: só os do `GRUPOS` (palavra do nome, ex.: `coworka` libera todo grupo com "coworka" no nome, ou o JID). O resto é descartado na chegada.
 - O app só vê o que chegou **depois** de subir: não puxa histórico antigo.
 - Quem decide e aprova é o Claude com você. O app não responde nada sozinho.
 
