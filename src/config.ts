@@ -41,6 +41,10 @@ export const config = {
     /** Nome com que o time chama o robô ("Hub", "Assistente"...). */
     name: process.env.ROBO_NOME?.trim() || 'Hub',
     model: process.env.ROBO_MODELO?.trim() || 'claude-opus-5-5',
+    /** "mencao" (padrão): o Claude só roda quando chamam o robô; o resto ganha reação por regra. "tudo": toda mensagem. */
+    trigger: process.env.ROBO_GATILHO === 'tudo' ? 'tudo' : 'mencao',
+    /** Quem pode pedir implementação: número ou LID (o nome do WhatsApp qualquer um troca). */
+    authorized: list('ROBO_AUTORIZADOS'),
     /** Segundos esperando a conversa assentar antes de agir (junta mensagens em rajada). */
     debounceSeconds: Number(process.env.ROBO_ESPERA ?? 8),
     /** Teto de rodadas do Claude por grupo por hora: segura custo e loop. */

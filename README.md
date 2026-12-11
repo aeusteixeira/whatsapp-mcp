@@ -52,14 +52,19 @@ Peça, por exemplo: "o que tem pra eu responder?", "o que o João quer?", "respo
 
 ## Modo robô
 
-Com `ROBO=sim`, o app deixa de ser só o MCP do seu número e vira um **assistente com número próprio**:
-a cada mensagem de pessoa num grupo do `GRUPOS`, ele chama o Claude, que decide sozinho:
+Com `ROBO=sim`, o app deixa de ser só o MCP do seu número e vira um **assistente com número próprio**.
+Quando alguém chama o robô num grupo do `GRUPOS` (pelo `ROBO_NOME`, marcando ou respondendo uma mensagem
+dele), ele chama o Claude, que decide sozinho. As outras mensagens ganham uma reação por regra simples
+(obrigado → 🙏, kkk → 😂, fechou → 🔥…), sem custo de API. Com `ROBO_GATILHO=tudo`, o Claude vê toda mensagem.
 
-- **reagir** com um emoji que combine (toda mensagem nova de pessoa);
-- **responder** quando é chamado pelo nome, marcado ou respondido — ou quando tem algo curto e útil a dizer;
+- **reagir** com um emoji que combine;
+- **responder** quem chamou;
 - **criar pendência**: "@Hub coloca isso nas pendências" vira issue (etiqueta `pendencia`) no repositório
   do grupo (`ROBO_REPOS`), e ele confirma no grupo com o número e o link;
-- **listar pendências** abertas quando perguntam.
+- **listar pendências** abertas quando perguntam;
+- **pedir implementação**: "implementa X" vira issue com a etiqueta `implementar`, que o workflow do
+  repositório entrega ao Claude Code (ele implementa e sobe sozinho). Só quem está em `ROBO_AUTORIZADOS`
+  (número ou LID, que não dá pra falsificar como o nome) pode pedir.
 
 Mensagens em rajada são juntadas (`ROBO_ESPERA`), cada grupo roda uma vez por vez e há teto de rodadas
 por hora (`ROBO_LIMITE_HORA`). Ele só alcança o grupo de onde veio a mensagem. Privado não aciona o robô.

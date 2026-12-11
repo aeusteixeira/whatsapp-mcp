@@ -5,14 +5,15 @@ import { z } from 'zod/v4';
 import { config } from './config.js';
 import { getMessage, recentMessages, saveMessage, type StoredMessage } from './db.js';
 import { sendReaction, sendText } from './evolution.js';
-import { createIssue, openIssues, repoForGroup } from './github.js';
-import { chatName } from './identity.js';
+import { createIssue, openIssues, repoForGroup, requestImplementation } from './github.js';
+import { chatName, fold, userPart } from './identity.js';
 import { applyMentions, formatMessage, keyOf } from './mcp.js';
 
 /**
- * Modo robô (ROBO=sim): cada mensagem de pessoa num grupo liberado acorda o Claude, que decide
- * reagir, responder ou criar uma pendência no GitHub. Mensagens em rajada são juntadas
- * (ROBO_ESPERA), um grupo roda de cada vez e há teto de rodadas por hora (ROBO_LIMITE_HORA).
+ * Modo robô (ROBO=sim): quando chamam o robô num grupo liberado (nome, menção ou resposta a ele;
+ * com ROBO_GATILHO=tudo, qualquer mensagem), o Claude decide reagir, responder, criar pendência ou
+ * pedir implementação no GitHub. O resto ganha reação por regra, sem Claude. Mensagens em rajada são
+ * juntadas (ROBO_ESPERA), um grupo roda de cada vez e há teto de rodadas por hora (ROBO_LIMITE_HORA).
  */
 
 const client = new Anthropic();
@@ -22,16 +23,23 @@ const SYSTEM = `Você é o ${config.bot.name}, o assistente do time no WhatsApp.
 e você está nos grupos de trabalho da empresa. Seu papel: ser um colega prestativo, bem-humorado e proativo,
 que acompanha a conversa e ajuda quando faz diferença.
 
-Em cada rodada você recebe a conversa recente do grupo e quais mensagens são novas. Decida com as ferramentas:
+Em cada rodada você recebe a conversa recente do grupo e quais mensagens são novas (em geral, alguém te
+chamou: pelo nome, marcando você — linhas com "me citou" — ou respondendo uma mensagem sua). Decida com as
+ferramentas:
 
-- reagir: reaja com um emoji a cada mensagem nova de pessoa, um que combine com ela (👍 combinado, 😂 piada,
-  ❤️ carinho ou elogio, 🔥 conquista, 🙏 agradecimento, 👀 algo a olhar, ✅ coisa feita). Nunca reaja às suas.
-- responder: só quando te chamaram (pelo nome, marcando você — linhas com "me citou" — ou respondendo uma
-  mensagem sua) ou quando você tem algo realmente útil e curto a acrescentar. Na dúvida, só reaja.
+- reagir: um emoji que combine com a mensagem (👍 combinado, 😂 piada, ❤️ carinho ou elogio, 🔥 conquista,
+  🙏 agradecimento, 👀 vou ver, ✅ feito). Nunca reaja às suas.
+- responder: responda quem te chamou. Se nada nas mensagens novas é com você, só reaja ou não faça nada.
 - criar_pendencia: quando pedirem pra anotar algo nas pendências do sistema (bug, melhoria, tarefa de
   desenvolvimento). Título curto e claro; descrição com o pedido, o contexto da conversa e quem pediu. Depois
   confirme no grupo com o número e o link, respondendo a mensagem do pedido.
 - listar_pendencias: quando perguntarem o que está pendente.
+- pedir_implementacao: quando pedirem pra você implementar, fazer ou subir algo no sistema (não só anotar).
+  O Claude Code implementa direto na main e sobe se a suíte passar, então a descrição tem que ser completa e
+  sem ambiguidade: o que fazer, onde (tela, campo, regra), o resultado esperado e o contexto da conversa. Se
+  o pedido estiver vago, pergunte antes no grupo. Só o Matheus e o Alex podem pedir: a ferramenta confere
+  quem mandou e recusa os outros (aí explique com leveza). Confirme no grupo com o número da issue e avise
+  que o grupo recebe o resultado quando terminar.
 
 Como escrever: português do Brasil, curto (1 a 3 frases), informal e simpático, sem cara de robô, sem
 assinatura, emoji com moderação. Linhas "Eu" na conversa são mensagens suas.
@@ -45,14 +53,44 @@ Limites:
   salvo a confirmação de uma pendência.
 - Quando não houver nada a fazer além das reações, termine sem responder.`;
 
+const authorized = new Set(config.bot.authorized.map(userPart).filter(Boolean));
 const timers = new Map<string, NodeJS.Timeout>();
 const fresh = new Map<string, Set<string>>();
 const busy = new Set<string>();
 const runLog = new Map<string, number[]>();
 
+/** "Hub", "hub,", "@Hub"... como palavra, sem acento. */
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const namePattern = new RegExp(`(?<![\\p{L}\\d])@?${escapeRegExp(fold(config.bot.name))}(?![\\p{L}\\d])`, 'u');
+
+function callsMe(message: StoredMessage): boolean {
+  return Boolean(message.mentions_me || message.reply_to_me) || namePattern.test(fold(message.text));
+}
+
+/** Reação sem Claude, pras mensagens que não chamam o robô. Só o que é claro; o resto passa sem reação. */
+const REACTIONS: Array<[RegExp, string]> = [
+  [/\b(obrigad[oa]|valeu|vlw|thank)/, '🙏'],
+  [/k{3,}|\bhaha|\brsrs|😂|🤣/, '😂'],
+  [/\b(ganhamos|fechamos|fechou|assinou|vendemos)\b|🚀|🎉/, '🔥'],
+  [/\b(bom dia|boa tarde|boa noite)\b/, '👋'],
+  [/\b(amei|lindo|top|show|massa|perfeito|parabens)\b/, '❤️'],
+];
+
+function reactByRule(message: StoredMessage): void {
+  const text = fold(message.text);
+  const match = REACTIONS.find(([pattern]) => pattern.test(text));
+  if (match) {
+    sendReaction(keyOf(message), match[1]).catch((error) => console.warn('Robô: reação não saiu:', (error as Error).message));
+  }
+}
+
 /** Chamado pelo webhook a cada mensagem guardada. */
 export function onIncoming(message: StoredMessage): void {
   if (!config.bot.enabled || message.from_me || !message.chat_jid.endsWith('@g.us')) {
+    return;
+  }
+  if (config.bot.trigger === 'mencao' && !callsMe(message)) {
+    reactByRule(message);
     return;
   }
   const chat = message.chat_jid;
@@ -197,6 +235,31 @@ async function think(chat: string, newIds: string[]): Promise<void> {
             `${descricao}\n\n---\nPedido por ${pedido_por} no grupo "${group.name}" do WhatsApp.`,
           );
           return `Pendência #${issue.number} criada: ${issue.url}`;
+        },
+      }),
+      betaZodTool({
+        name: 'pedir_implementacao',
+        description:
+          `Pede ao Claude Code que implemente e suba (direto na main) uma mudança em ${repo}. ` +
+          'Só vale pra pedido do Matheus ou do Alex: informe o id da mensagem do pedido.',
+        inputSchema: z.object({
+          mensagem_id: z.string().describe('Id (#id) da mensagem em que pediram a implementação'),
+          titulo: z.string().min(5).max(120),
+          descricao: z.string().min(30).max(6000).describe('O que fazer, onde, resultado esperado e contexto'),
+        }),
+        run: async ({ mensagem_id, titulo, descricao }) => {
+          const request = inChat(mensagem_id);
+          if (!request || !authorized.has(userPart(request.sender_jid))) {
+            return 'Recusado: só o Matheus e o Alex podem pedir implementação.';
+          }
+          const who = request.sender_name ?? userPart(request.sender_jid);
+          const issue = await createIssue(
+            repo,
+            titulo,
+            `${descricao}\n\n---\nPedido por ${who} no grupo "${group.name}" do WhatsApp:\n> ${request.text.replace(/\n/g, '\n> ')}`,
+          );
+          await requestImplementation(repo, issue.number);
+          return `Issue #${issue.number} aberta e enviada pra implementação: ${issue.url}`;
         },
       }),
       betaZodTool({

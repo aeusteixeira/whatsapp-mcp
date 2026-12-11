@@ -39,6 +39,14 @@ export async function createIssue(repo: string, title: string, body: string): Pr
   return { number: row.number, title: row.title, url: row.html_url, created_at: row.created_at, user: row.user?.login ?? '' };
 }
 
+/**
+ * Etiqueta "implementar": o workflow do repositório põe o Claude Code pra fazer e subir. Vai num
+ * segundo passo (não na criação) pra disparar um único evento `labeled`.
+ */
+export async function requestImplementation(repo: string, issueNumber: number): Promise<void> {
+  await call('POST', `/repos/${repo}/issues/${issueNumber}/labels`, { labels: ['implementar'] });
+}
+
 /** Pendências abertas (issues com a etiqueta), mais antigas primeiro. */
 export async function openIssues(repo: string): Promise<Issue[]> {
   const rows = await call<Array<Record<string, any>>>(
