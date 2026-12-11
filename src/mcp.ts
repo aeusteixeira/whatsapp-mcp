@@ -41,7 +41,7 @@ const dateFormat = new Intl.DateTimeFormat('pt-BR', {
 const now = () => Math.floor(Date.now() / 1000);
 const when = (ts: number) => dateFormat.format(new Date(ts * 1000));
 
-function formatMessage(message: StoredMessage, withChat = false): string {
+export function formatMessage(message: StoredMessage, withChat = false): string {
   const who = message.from_me ? 'Eu' : (message.sender_name ?? userPart(message.sender_jid) ?? 'desconhecido');
   const chat = withChat ? ` {${chatName(message.chat_jid)}}` : '';
   const flags = [message.mentions_me ? 'me citou' : '', message.reply_to_me ? 'respondeu a mim' : '']
@@ -75,7 +75,7 @@ function chatNotFound(input: string) {
   );
 }
 
-function keyOf(message: StoredMessage): MessageKey {
+export function keyOf(message: StoredMessage): MessageKey {
   const key: MessageKey = { id: message.id, remoteJid: message.chat_jid, fromMe: Boolean(message.from_me) };
   if (message.chat_jid.endsWith('@g.us') && message.sender_jid) {
     key.participant = message.sender_jid;
@@ -93,7 +93,7 @@ function findMessage(id: string): StoredMessage | null {
 }
 
 /** Troca "@Fulano" por "@5511..." e devolve os JIDs a mencionar. */
-function applyMentions(chat: ResolvedChat, body: string, people: string[]): { body: string; mentioned: string[] } | string {
+export function applyMentions(chat: ResolvedChat, body: string, people: string[]): { body: string; mentioned: string[] } | string {
   const known = participants(chat.jid);
   const mentioned: string[] = [];
   for (const person of people) {

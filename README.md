@@ -50,6 +50,25 @@ Sem OAuth: o token no caminho é a senha e dá acesso às suas conversas, então
 
 Peça, por exemplo: "o que tem pra eu responder?", "o que o João quer?", "responde a Tia Rosa que eu vou".
 
+## Modo robô
+
+Com `ROBO=sim`, o app deixa de ser só o MCP do seu número e vira um **assistente com número próprio**:
+a cada mensagem de pessoa num grupo do `GRUPOS`, ele chama o Claude, que decide sozinho:
+
+- **reagir** com um emoji que combine (toda mensagem nova de pessoa);
+- **responder** quando é chamado pelo nome, marcado ou respondido — ou quando tem algo curto e útil a dizer;
+- **criar pendência**: "@Hub coloca isso nas pendências" vira issue (etiqueta `pendencia`) no repositório
+  do grupo (`ROBO_REPOS`), e ele confirma no grupo com o número e o link;
+- **listar pendências** abertas quando perguntam.
+
+Mensagens em rajada são juntadas (`ROBO_ESPERA`), cada grupo roda uma vez por vez e há teto de rodadas
+por hora (`ROBO_LIMITE_HORA`). Ele só alcança o grupo de onde veio a mensagem. Privado não aciona o robô.
+
+Suba **outro serviço** a partir do mesmo repositório, apontado pra instância do robô (ex.: `hubfisco`),
+com `ROBO=sim`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN` e `ROBO_REPOS`. O MCP desse serviço continua
+funcionando (dá pra conectar no Claude e falar pelo número do robô). Pra ele saber quando foi marcado,
+ponha o LID do número do robô em `MEUS_IDS` (ver a seção abaixo).
+
 ## Menção que não aparece na caixa de entrada
 
 Em alguns grupos o WhatsApp manda as menções com o LID (`123456789012345@lid`) no lugar do número.

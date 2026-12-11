@@ -14,6 +14,7 @@
     "dev": "tsc && node --env-file=.env dist/index.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@modelcontextprotocol/sdk": "^1.17.0",
     "express": "^4.21.2",
     "zod": "^3.25.0"

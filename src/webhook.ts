@@ -1,4 +1,5 @@
-import { isMyMessage, saveMessage, upsertChat } from './db.js';
+import { onIncoming } from './agent.js';
+import { isMyMessage, saveMessage, upsertChat, type StoredMessage } from './db.js';
 import { isAllowedGroup, isIgnored, isMe, isPrivateJid, learnGroupName, userPart } from './identity.js';
 
 type Parsed = { text: string; type: string; context: Record<string, any> | null } | null;
@@ -96,7 +97,7 @@ export async function handleWebhook(payload: Record<string, any>): Promise<void>
     const quotedId: string | null = context?.stanzaId ?? null;
     const sender: string | null = fromMe ? null : isGroup ? (key.participant ?? key.participantAlt ?? null) : chatJid;
 
-    saveMessage({
+    const record: StoredMessage = {
       id: key.id,
       chat_jid: chatJid,
       sender_jid: sender,
@@ -108,6 +109,8 @@ export async function handleWebhook(payload: Record<string, any>): Promise<void>
       quoted_id: quotedId,
       mentions_me: mentioned.some(isMe) ? 1 : 0,
       reply_to_me: quotedId && (isMe(context?.participant) || isMyMessage(quotedId)) ? 1 : 0,
-    });
+    };
+    saveMessage(record);
+    onIncoming(record);
   }
 }
