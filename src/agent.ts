@@ -5,7 +5,7 @@ import { z } from 'zod/v4';
 import { config } from './config.js';
 import { getMessage, recentMessages, saveMessage, type StoredMessage } from './db.js';
 import { sendReaction, sendText } from './evolution.js';
-import { createIssue, openIssues, repoForGroup, requestImplementation } from './github.js';
+import { createIssue, openIssues, requestImplementation } from './github.js';
 import { chatName, fold, userPart } from './identity.js';
 import { applyMentions, formatMessage, keyOf } from './mcp.js';
 
@@ -35,11 +35,15 @@ ferramentas:
   confirme no grupo com o número e o link, respondendo a mensagem do pedido.
 - listar_pendencias: quando perguntarem o que está pendente.
 - pedir_implementacao: quando pedirem pra você implementar, fazer ou subir algo no sistema (não só anotar).
-  O Claude Code implementa direto na main e sobe se a suíte passar, então a descrição tem que ser completa e
-  sem ambiguidade: o que fazer, onde (tela, campo, regra), o resultado esperado e o contexto da conversa. Se
-  o pedido estiver vago, pergunte antes no grupo. Só o Matheus e o Alex podem pedir: a ferramenta confere
-  quem mandou e recusa os outros (aí explique com leveza). Confirme no grupo com o número da issue e avise
-  que o grupo recebe o resultado quando terminar.
+  O Claude Code implementa direto na branch principal e sobe se a suíte passar, então a descrição tem que ser
+  completa e sem ambiguidade: o que fazer, onde (tela, campo, regra), o resultado esperado e o contexto da
+  conversa. Se o pedido estiver vago, pergunte antes no grupo. Só o Matheus e o Alex podem pedir: a
+  ferramenta confere quem mandou e recusa os outros (aí explique com leveza). Projeto que não aceita
+  implementação automática vira pendência. Confirme no grupo com o projeto e o número da issue e avise que o
+  grupo recebe o resultado quando terminar.
+
+Projetos (escolha pelo assunto do pedido; se não der pra saber qual, pergunte antes de abrir):
+${config.bot.projects.map((p) => `- ${p.name}${p.implement ? ' (aceita implementação automática)' : ' (só pendência)'}: ${p.description}`).join('\n') || '- nenhum configurado'}
 
 Como escrever: português do Brasil, curto (1 a 3 frases), informal e simpático, sem cara de robô, sem
 assinatura, emoji com moderação. Linhas "Eu" na conversa são mensagens suas.
@@ -146,7 +150,6 @@ async function runChat(chat: string): Promise<void> {
 
 async function think(chat: string, newIds: string[]): Promise<void> {
   const group = { jid: chat, name: chatName(chat), isGroup: true };
-  const repo = repoForGroup(group.name);
   const history = recentMessages(chat, now() - 48 * 3600, 40).map((message) => formatMessage(message)).join('\n');
   let replies = 0;
 
@@ -218,40 +221,70 @@ async function think(chat: string, newIds: string[]): Promise<void> {
   });
 
   const tools: BetaRunnableTool[] = [reagir, responder];
-  if (repo) {
+  const projects = config.bot.githubToken ? config.bot.projects : [];
+  const byName = new Map(projects.map((project) => [project.name, project]));
+  const names = projects.map((project) => project.name);
+  const buildable = projects.filter((project) => project.implement).map((project) => project.name);
+
+  if (names.length) {
+    const anyProject = z.enum(names as [string, ...string[]]);
     tools.push(
       betaZodTool({
         name: 'criar_pendencia',
-        description: `Cria uma pendência (issue) no repositório ${repo}. Devolve o número e o link.`,
+        description: 'Anota uma pendência (issue no GitHub) no projeto escolhido. Devolve o número e o link.',
         inputSchema: z.object({
+          projeto: anyProject.describe('Projeto da lista do sistema'),
           titulo: z.string().min(5).max(120),
           descricao: z.string().min(10).max(4000).describe('O que precisa ser feito, com o contexto da conversa'),
           pedido_por: z.string().describe('Quem pediu'),
         }),
-        run: async ({ titulo, descricao, pedido_por }) => {
+        run: async ({ projeto, titulo, descricao, pedido_por }) => {
+          const repo = byName.get(projeto)!.repo;
           const issue = await createIssue(
             repo,
             titulo,
             `${descricao}\n\n---\nPedido por ${pedido_por} no grupo "${group.name}" do WhatsApp.`,
           );
-          return `Pendência #${issue.number} criada: ${issue.url}`;
+          return `Pendência ${projeto} #${issue.number} criada: ${issue.url}`;
         },
       }),
       betaZodTool({
+        name: 'listar_pendencias',
+        description: 'Lista as pendências abertas de um projeto, ou de todos.',
+        inputSchema: z.object({ projeto: anyProject.optional().describe('Vazio: todos os projetos') }),
+        run: async ({ projeto }) => {
+          const blocks = await Promise.all(
+            (projeto ? [projeto] : names).map(async (name) => {
+              const issues = await openIssues(byName.get(name)!.repo);
+              const lines = issues.map((issue) => `#${issue.number} ${issue.title} (aberta em ${issue.created_at.slice(0, 10)})`);
+              return `${name}: ${lines.length ? '\n' + lines.join('\n') : 'nenhuma'}`;
+            }),
+          );
+          return blocks.join('\n\n');
+        },
+      }),
+    );
+  }
+
+  if (buildable.length) {
+    tools.push(
+      betaZodTool({
         name: 'pedir_implementacao',
         description:
-          `Pede ao Claude Code que implemente e suba (direto na main) uma mudança em ${repo}. ` +
-          'Só vale pra pedido do Matheus ou do Alex: informe o id da mensagem do pedido.',
+          'Pede ao Claude Code que implemente e suba (direto na branch principal, se a suíte passar) uma mudança ' +
+          'num projeto. Só vale pra pedido do Matheus ou do Alex: informe o id da mensagem do pedido.',
         inputSchema: z.object({
+          projeto: z.enum(buildable as [string, ...string[]]).describe('Projeto que aceita implementação automática'),
           mensagem_id: z.string().describe('Id (#id) da mensagem em que pediram a implementação'),
           titulo: z.string().min(5).max(120),
           descricao: z.string().min(30).max(6000).describe('O que fazer, onde, resultado esperado e contexto'),
         }),
-        run: async ({ mensagem_id, titulo, descricao }) => {
+        run: async ({ projeto, mensagem_id, titulo, descricao }) => {
           const request = inChat(mensagem_id);
           if (!request || !authorized.has(userPart(request.sender_jid))) {
             return 'Recusado: só o Matheus e o Alex podem pedir implementação.';
           }
+          const repo = byName.get(projeto)!.repo;
           const who = request.sender_name ?? userPart(request.sender_jid);
           const issue = await createIssue(
             repo,
@@ -259,18 +292,7 @@ async function think(chat: string, newIds: string[]): Promise<void> {
             `${descricao}\n\n---\nPedido por ${who} no grupo "${group.name}" do WhatsApp:\n> ${request.text.replace(/\n/g, '\n> ')}`,
           );
           await requestImplementation(repo, issue.number);
-          return `Issue #${issue.number} aberta e enviada pra implementação: ${issue.url}`;
-        },
-      }),
-      betaZodTool({
-        name: 'listar_pendencias',
-        description: `Lista as pendências abertas de ${repo}.`,
-        inputSchema: z.object({}),
-        run: async () => {
-          const issues = await openIssues(repo);
-          return issues.length
-            ? issues.map((issue) => `#${issue.number} ${issue.title} (aberta em ${issue.created_at.slice(0, 10)})`).join('\n')
-            : 'Nenhuma pendência aberta.';
+          return `Issue ${projeto} #${issue.number} aberta e enviada pra implementação: ${issue.url}`;
         },
       }),
     );
@@ -278,7 +300,6 @@ async function think(chat: string, newIds: string[]): Promise<void> {
 
   const context = [
     `Grupo: ${group.name}`,
-    repo ? `Pendências deste grupo vão para o GitHub ${repo}.` : 'Este grupo não tem repositório de pendências.',
     `Mensagens novas desde a sua última olhada: ${newIds.map((id) => `#${id}`).join(', ')}`,
     '',
     'Conversa (últimas 48 h):',

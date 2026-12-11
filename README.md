@@ -59,8 +59,8 @@ dele), ele chama o Claude, que decide sozinho. As outras mensagens ganham uma re
 
 - **reagir** com um emoji que combine;
 - **responder** quem chamou;
-- **criar pendência**: "@Hub coloca isso nas pendências" vira issue (etiqueta `pendencia`) no repositório
-  do grupo (`ROBO_REPOS`), e ele confirma no grupo com o número e o link;
+- **criar pendência**: "coloca isso nas pendências" vira issue (etiqueta `pendencia`) no projeto certo
+  (`ROBO_PROJETOS`: o Claude escolhe pelo assunto e pergunta se não der pra saber), com confirmação no grupo;
 - **listar pendências** abertas quando perguntam;
 - **pedir implementação**: "implementa X" vira issue com a etiqueta `implementar`, que o workflow do
   repositório entrega ao Claude Code (ele implementa e sobe sozinho). Só quem está em `ROBO_AUTORIZADOS`
@@ -70,7 +70,7 @@ Mensagens em rajada são juntadas (`ROBO_ESPERA`), cada grupo roda uma vez por v
 por hora (`ROBO_LIMITE_HORA`). Ele só alcança o grupo de onde veio a mensagem. Privado não aciona o robô.
 
 Suba **outro serviço** a partir do mesmo repositório, apontado pra instância do robô (ex.: `hubfisco`),
-com `ROBO=sim`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN` e `ROBO_REPOS`. O MCP desse serviço continua
+com `ROBO=sim`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN` (e `GITHUB_TOKEN_<DONO>` pra outro dono) e `ROBO_PROJETOS`. O MCP desse serviço continua
 funcionando (dá pra conectar no Claude e falar pelo número do robô). Pra ele saber quando foi marcado,
 ponha o LID do número do robô em `MEUS_IDS` (ver a seção abaixo).
 

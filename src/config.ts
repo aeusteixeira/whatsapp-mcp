@@ -49,14 +49,24 @@ export const config = {
     debounceSeconds: Number(process.env.ROBO_ESPERA ?? 8),
     /** Teto de rodadas do Claude por grupo por hora: segura custo e loop. */
     maxRunsPerHour: Number(process.env.ROBO_LIMITE_HORA ?? 40),
+    /**
+     * Token do GitHub (Issues, leitura e escrita). Token fine-grained vale pra um dono só: repositório de
+     * outro dono usa GITHUB_TOKEN_<DONO> (ex.: GITHUB_TOKEN_HUBFISCO), se houver.
+     */
     githubToken: process.env.GITHUB_TOKEN?.trim() ?? '',
-    /** Grupo → repositório das pendências: "hubfisco=dono/repo,mestre oficina=dono/outro" (palavra do nome do grupo). */
-    repos: list('ROBO_REPOS')
+    /**
+     * Projetos das pendências, separados por ";": "nome=dono/repo|implementa|descrição" ou
+     * "nome=dono/repo|pendencia|descrição". "implementa" liga o pedir_implementacao (o repositório precisa
+     * do workflow Implementar); "pendencia" só anota.
+     */
+    projects: (process.env.ROBO_PROJETOS ?? '')
+      .split(';')
       .map((entry) => {
-        const [word, repo] = entry.split('=').map((part) => part.trim());
-        return { word: word ?? '', repo: repo ?? '' };
+        const [name, rest = ''] = entry.split('=', 2).map((part) => part.trim());
+        const [repo = '', mode = '', ...description] = rest.split('|').map((part) => part.trim());
+        return { name: name ?? '', repo, implement: mode === 'implementa', description: description.join('|') };
       })
-      .filter((entry) => entry.word && /^[\w.-]+\/[\w.-]+$/.test(entry.repo)),
+      .filter((project) => project.name && /^[\w.-]+\/[\w.-]+$/.test(project.repo)),
   },
 };
 
