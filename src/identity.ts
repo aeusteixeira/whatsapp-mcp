@@ -1,5 +1,5 @@
 import { config } from './config.js';
-import { getChat, privateChats, seenGroups, setChatName } from './db.js';
+import { chatStats, getChat, privateChats, seenGroups, setChatName } from './db.js';
 import { fetchGroupName, fetchOwnerJid, type Group } from './evolution.js';
 
 /** "5511999999999:12@s.whatsapp.net" -> "5511999999999" */
@@ -74,9 +74,11 @@ export function resolveChat(input: string): ResolvedChat | null {
 
   const digits = wanted.replace(/\D/g, '');
   if (digits.length >= 8) {
-    const byNumber = candidates.find(
-      (chat) => !chat.isGroup && (userPart(chat.jid).endsWith(digits) || chat.name.includes(digits)),
-    );
+    // A mesma pessoa pode ter duas conversas (número e LID): vale a que se mexeu por último.
+    const lastTs = (chat: ResolvedChat) => chatStats(chat.jid, 0).last_ts ?? 0;
+    const [byNumber] = candidates
+      .filter((chat) => !chat.isGroup && (userPart(chat.jid).endsWith(digits) || chat.name.includes(digits)))
+      .sort((a, b) => lastTs(b) - lastTs(a));
     if (byNumber) {
       return byNumber;
     }
@@ -89,6 +91,22 @@ export function resolveChat(input: string): ResolvedChat | null {
     candidates.find((chat) => plain(chat).includes(folded)) ??
     null
   );
+}
+
+/**
+ * Número completo de alguém que ainda não tem conversa aqui, só com dígitos e com DDI, ou null se o texto
+ * não é um telefone. Celular ou fixo brasileiro sem DDI ganha o 55; com "+", o número fica como veio.
+ */
+export function parsePhone(input: string): string | null {
+  const wanted = input.trim().replace(/@s\.whatsapp\.net$/, '');
+  if (!/^\+?[\d\s().-]+$/.test(wanted)) {
+    return null;
+  }
+  const digits = wanted.replace(/\D/g, '');
+  if (!wanted.startsWith('+') && /^[1-9][1-9](9\d{8}|[2-5]\d{7})$/.test(digits)) {
+    return `55${digits}`;
+  }
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
 }
 
 /**

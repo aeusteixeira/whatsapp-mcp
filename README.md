@@ -21,7 +21,7 @@ Claude (conector personalizado)                → /mcp/<TOKEN>     → ferramen
 | `listar_conversas` | Conversas com movimento. `todos_grupos=true` lista os grupos da instância com o JID, pra preencher `GRUPOS` |
 | `ler_conversa` | Mensagens de uma conversa (nome sem acento, parte do nome ou número servem) |
 | `buscar_mensagens` | Procura um texto nas conversas |
-| `responder` | Envia texto com o seu número, citando uma mensagem (`responder_a`) e marcando pessoas (`marcar`) |
+| `responder` | Envia texto com o seu número (em conversa que já existe ou começando uma nova, pelo número com DDI), citando uma mensagem (`responder_a`) e marcando pessoas (`marcar`) |
 | `reagir` | Reage com emoji |
 | `ver_midia` | Abre imagem e figurinha pro Claude enxergar |
 | `marcar_resolvido` | Tira da caixa de entrada sem responder; volta se chegar mensagem nova |

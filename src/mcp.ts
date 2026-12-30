@@ -13,10 +13,11 @@ import {
   saveMessage,
   searchMessages,
   seenGroups,
+  upsertChat,
   type StoredMessage,
 } from './db.js';
-import { fetchMedia, sendReaction, sendText, type MessageKey } from './evolution.js';
-import { allowedGroups, chatName, fold, isAllowedGroup, isIgnored, resolveChat, userPart, type ResolvedChat } from './identity.js';
+import { fetchMedia, lookupNumber, sendReaction, sendText, type MessageKey } from './evolution.js';
+import { allowedGroups, chatName, fold, isAllowedGroup, isIgnored, parsePhone, resolveChat, userPart, type ResolvedChat } from './identity.js';
 
 const INSTRUCTIONS = `Este servidor é o WhatsApp do usuário (o número dele, conversas privadas e os grupos que ele liberou).
 Você analisa o que chegou e responde em nome dele, sempre com a aprovação dele.
@@ -73,6 +74,18 @@ function chatNotFound(input: string) {
     `Não achei a conversa "${input}". Use listar_conversas pra ver os nomes. ` +
       'Grupo só aparece se estiver liberado em GRUPOS; conversa privada, depois que chegar alguma mensagem.',
   );
+}
+
+/** Conversa nova a partir de um número. Devolve a mensagem de erro se não der pra escrever pra ele. */
+async function newChat(phone: string): Promise<ResolvedChat | string> {
+  const jid = await lookupNumber(phone);
+  if (!jid) {
+    return `O número ${phone} não tem WhatsApp.`;
+  }
+  if (isIgnored(jid, null, phone)) {
+    return `O número ${phone} está no IGNORAR.`;
+  }
+  return { jid, name: chatName(jid), isGroup: false };
 }
 
 export function keyOf(message: StoredMessage): MessageKey {
@@ -259,6 +272,7 @@ export function buildMcpServer(): McpServer {
       title: 'Responder',
       description:
         'Envia texto numa conversa, com o número do usuário. SÓ chame depois que o usuário aprovou este texto exato. ' +
+        'Pra quem ainda não tem conversa, passe o número completo com DDI e DDD (ex.: 5511999999999): começa uma nova. ' +
         'responder_a cita uma mensagem (#id sem o #). marcar menciona pessoas do grupo por nome ou número.',
       inputSchema: {
         conversa: z.string().describe('Nome (ou parte), número ou JID'),
@@ -269,9 +283,17 @@ export function buildMcpServer(): McpServer {
       annotations: { destructiveHint: false, openWorldHint: true },
     },
     async ({ conversa, texto, responder_a, marcar }) => {
-      const chat = resolveChat(conversa);
+      let chat = resolveChat(conversa);
       if (!chat) {
-        return chatNotFound(conversa);
+        const phone = parsePhone(conversa);
+        if (!phone) {
+          return chatNotFound(conversa);
+        }
+        const created = await newChat(phone);
+        if (typeof created === 'string') {
+          return error(created);
+        }
+        chat = created;
       }
 
       let quoted: { key: MessageKey; text: string } | undefined;
@@ -294,6 +316,7 @@ export function buildMcpServer(): McpServer {
       }
 
       const id = await sendText(chat.jid, body, { quoted, mentioned });
+      upsertChat(chat.jid, chat.isGroup, null, null);
       if (id) {
         saveMessage({
           id,

@@ -63,6 +63,15 @@ export async function sendText(
   return result?.key?.id ?? null;
 }
 
+/** JID de um número no WhatsApp (a Evolution acerta o nono dígito), ou null se ele não tem conta. */
+export async function lookupNumber(number: string): Promise<string | null> {
+  const rows = await call<Array<{ jid?: string; exists?: boolean }>>('POST', `/chat/whatsappNumbers/${instance()}`, {
+    numbers: [number],
+  });
+  const row = rows?.[0];
+  return row?.exists && row.jid ? row.jid : null;
+}
+
 export async function sendReaction(key: MessageKey, emoji: string): Promise<void> {
   await call('POST', `/message/sendReaction/${instance()}`, { key, reaction: emoji });
 }
